@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Cutting Force Estimator - Help</title><style>body{font:15px/1.5 Segoe UI,Arial,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;color:#222}h1{font-size:22px}li{margin:6px 0}code{background:#eee;padding:1px 4px}</style></head><body>
+<h1>Cutting Force Estimator</h1>
+<p>Estimates cutting forces, spindle power, torque and tool deflection for every milling operation in your CAM setups, using the Kienzle specific cutting force model.</p>
+<h2>How to use</h2>
+<ol>
+<li>Open a document with CAM setups and switch to the Manufacture workspace.</li>
+<li>On the Milling tab, click <b>Cutting Force</b> in the Inspect panel.</li>
+<li>Pick the workpiece material at the top of the panel. The table recomputes.</li>
+<li>Edit ae or ap in any row to override a value. The row recomputes.</li>
+<li>Tick <b>Active component only</b> to limit the table to setups on the active component.</li>
+</ol>
+<h2>Notes</h2>
+<ul>
+<li>Results are shown as a range across the typical rake angle of the material, because Fusion does not store rake or helix angle.</li>
+<li>Values the operation does not define are flagged and estimated.</li>
+<li>Results are engineering estimates from a published model, not measurements. Calibrate against your spindle load meter for critical work.</li>
+<li>Materials are kept in <code>materials.json</code> in the add-in folder and can be edited.</li>
+</ul>
+<p>Support: <a href="mailto:alexandre@courri.eu">alexandre@courri.eu</a> or <a href="https://github.com/alex-crr/FusionCuttingForce/issues">GitHub issues</a>.</p>
+</body></html>

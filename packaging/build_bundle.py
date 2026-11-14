@@ -42,6 +42,7 @@ CONTENTS = [
     "cutting_force.py", "materials.py", "materials.json", "report.py",
     "palette/report.html",
     "resources/16x16.png", "resources/32x32.png", "resources/64x64.png",
+    "help.html",
 ]
 
 PACKAGE_CONTENTS = f"""<?xml version="1.0" encoding="utf-8"?>

@@ -278,6 +278,7 @@ class ExecuteHandler(adsk.core.CommandEventHandler):
 
 class CreatedHandler(adsk.core.CommandCreatedEventHandler):
     def notify(self, args):
+        args.command.helpFile = os.path.join(_ADDIN_DIR, "help.html")
         h = ExecuteHandler()
         args.command.execute.add(h)
         _handlers.append(h)
