@@ -29,6 +29,8 @@ _ADDIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if _ADDIN_DIR not in sys.path:
     sys.path.insert(0, _ADDIN_DIR)
 
+import branch_info
+
 
 
 class _Lazy:
@@ -65,8 +67,9 @@ ENGAGE = {
 ENGAGE_DEFAULT = (["stepover", "optimalLoad", "maximumStepover", "tool_stepover"],
                   ["maximumStepdown", "stepdown", "tool_stepdown"])
 
-CMD_ID = "cuttingForceEstimatorCmd"
-PALETTE_ID = "cuttingForcePalette"
+CMD_ID = branch_info.scoped_id("cuttingForceEstimatorCmd", _ADDIN_DIR)
+PALETTE_ID = branch_info.scoped_id("cuttingForcePalette", _ADDIN_DIR)
+CMD_NAME = branch_info.label("Cutting Force", _ADDIN_DIR)
 PANEL_ID = "CAMInspectPanel"          # native Milling > Inspect panel (App Store
 TAB_ID = "MillingTab"                 # rule: don't create your own panel)
 WORKSPACE_ID = "CAMEnvironment"
@@ -190,6 +193,7 @@ def build_full_payload(app, mat_key, overrides=None, active_only=False):
         "materials": [[k, materials.MATERIALS[k]["name"]] for k in keys],
         "material_key": mat_key if mat_key in materials.MATERIALS else materials.DEFAULT_KEY,
         "theme": _theme(app),
+        "branch": branch_info.dev_branch(_ADDIN_DIR),
         "active_only": active_only,
         "active_component": active_name if filtering else None,
         "setups": [],
@@ -236,7 +240,7 @@ def _show_palette(ui):
     if pal:                       # recreate so the webview reloads fresh
         pal.deleteMe()
     url = os.path.join(_ADDIN_DIR, "palette", "report.html").replace("\\", "/")
-    pal = ui.palettes.add(PALETTE_ID, "Cutting Force", url, True, True, True, 1040, 580)
+    pal = ui.palettes.add(PALETTE_ID, CMD_NAME, url, True, True, True, 1040, 580)
     pal.dockingState = adsk.core.PaletteDockingStates.PaletteDockStateRight
     handler = HTMLHandler()
     pal.incomingFromHTML.add(handler)
@@ -290,7 +294,7 @@ def _build_ui(ui):
     # the resourceFolder). Native path, like FusionScale -- not forward-slashed.
     cmd_def = ui.commandDefinitions.itemById(CMD_ID) or \
         ui.commandDefinitions.addButtonDefinition(
-            CMD_ID, "Cutting Force", "Estimate cutting forces of milling operations",
+            CMD_ID, CMD_NAME, "Estimate cutting forces of milling operations",
             os.path.join(_ADDIN_DIR, "resources"))
     h = CreatedHandler()
     cmd_def.commandCreated.add(h)

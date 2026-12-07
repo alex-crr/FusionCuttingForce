@@ -25,6 +25,7 @@
   button{font-size:12px;padding:4px 12px;cursor:pointer;background:var(--btn);
        color:var(--fg);border:1px solid var(--btn-border);border-radius:3px;}
   h1{font-size:15px;margin:0 12px 0 0;}
+  .branch-tag{font-size:11px;font-weight:600;color:var(--est);margin-left:6px;}
   .wrap{padding:0 14px 24px;}
   table{border-collapse:collapse;width:100%;margin-top:12px;}
   th,td{border:1px solid var(--border);padding:5px 7px;text-align:right;white-space:nowrap;}
@@ -60,7 +61,7 @@
 </head>
 <body>
 <header>
-  <h1>Cutting Force</h1>
+  <h1>Cutting Force<span id="branchTag" class="branch-tag"></span></h1>
   <span><label for="mat">Material</label> <select id="mat"></select></span>
   <span><label><input type="checkbox" id="activeOnly"> Active component only</label></span>
   <button id="refresh">Refresh</button>
@@ -123,6 +124,8 @@ function tableFor(s){
 
 function render(p){
   document.body.className = (p.theme === 'dark') ? 'dark' : '';
+  var bt = document.getElementById('branchTag');
+  if (bt) { bt.textContent = p.branch ? '[' + p.branch + ']' : ''; }
   var mat = document.getElementById('mat');
   if(firstRender){
     mat.innerHTML = '';
