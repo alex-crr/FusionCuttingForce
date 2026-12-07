@@ -20,17 +20,11 @@ import traceback
 import adsk.core
 import adsk.cam
 
-# Fusion loads an add-in as a package and does NOT add its folder to sys.path for
-# absolute sibling imports, so the add-in silently fails to load (the two working
-# add-ins dodge this with relative imports `from .x import`). We keep ABSOLUTE
-# imports -- so cutting_force.py / report.py / tests stay runnable standalone --
-# and put our own folder on sys.path here, before importing them.
 _ADDIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if _ADDIN_DIR not in sys.path:
     sys.path.insert(0, _ADDIN_DIR)
 
 import branch_info
-
 
 
 class _Lazy:
@@ -56,7 +50,6 @@ PARAM_IDS = {
 }
 CM_TO_MM = 10.0
 
-# Radial (ae) / axial (ap) engagement ids per operation strategy.
 ENGAGE = {
     "adaptive":          (["optimalLoad"], ["maximumStepdown"]),
     "adaptive2d":        (["optimalLoad"], ["maximumStepdown"]),
@@ -70,17 +63,18 @@ ENGAGE_DEFAULT = (["stepover", "optimalLoad", "maximumStepover", "tool_stepover"
 CMD_ID = branch_info.scoped_id("cuttingForceEstimatorCmd", _ADDIN_DIR)
 PALETTE_ID = branch_info.scoped_id("cuttingForcePalette", _ADDIN_DIR)
 CMD_NAME = branch_info.label("Cutting Force", _ADDIN_DIR)
-PANEL_ID = "CAMInspectPanel"          # native Milling > Inspect panel (App Store
-TAB_ID = "MillingTab"                 # rule: don't create your own panel)
+PANEL_ID = "CAMInspectPanel"
+TAB_ID = "MillingTab"
 WORKSPACE_ID = "CAMEnvironment"
-LEGACY_PANEL_ID = "cuttingForcePanel"  # our old custom panel -- removed in stop()
+LEGACY_PANEL_ID = "cuttingForcePanel"
 
-_DEV_RELOAD = False  # True only while developing (reload pure modules on Stop->Run)
+_DEV_RELOAD = False
 
-_handlers = []
+_created_handler = None
+_exec_handler = None
+_palette_handler = None
 
 
-# --- CAM reading ------------------------------------------------------------
 def _read(params, ids):
     """First id that resolves via itemByName (CAMParameters has no itemById)."""
     if params is None:
@@ -118,8 +112,6 @@ def _inputs_for(op, mat):
     ap = length(ap_ids)
     rpm = _read(p, PARAM_IDS["rpm"])
 
-    # stickout (cantilever) = protrusion below holder = assembly - holder gauge
-    # length (equals tool_bodyLength). Always from the tool; never user-forced.
     asm = length(["tool_assemblyGaugeLength"])
     hold = length(["tool_holderGaugeLength"])
     stickout = (asm - hold) if (asm and hold and asm > hold) \
@@ -127,8 +119,8 @@ def _inputs_for(op, mat):
 
     ap_est = ap is None or ap <= 0
     if ap_est:
-        ap = length(["tool_stepdown"])           # tool default as a stand-in
-    ae_est = ae is None or strat == "contour2d"  # slot assumption / approx radial
+        ap = length(["tool_stepdown"])
+    ae_est = ae is None or strat == "contour2d"
     if ae is None:
         ae = D
 
@@ -171,13 +163,7 @@ def _setup_component_names(s):
 
 
 def build_full_payload(app, mat_key, overrides=None, active_only=False):
-    """Nested payload: materials list + every setup -> operations, for the palette.
-
-    overrides: {op_token: {"ae": mm, "ap": mm}} -- user-edited engagement values
-    that replace the read/estimated ones for that operation.
-    active_only: when True, show only setups whose model bodies belong to the
-    active component (the root component counts as "everything" -> no filter).
-    """
+    """Nested payload: materials list + every setup -> operations, for the palette."""
     overrides = overrides or {}
     active_name = root_name = None
     if active_only:
@@ -212,13 +198,16 @@ def build_full_payload(app, mat_key, overrides=None, active_only=False):
         except Exception:
             ops = s.operations
         rows = []
+        token_counts = {}
         for op in ops:
             if not _is_milling(op):
                 continue
+            op_name = getattr(op, "name", "Operation")
+            base_token = f"{s.name}::{op_name}"
+            count = token_counts.get(base_token, 0) + 1
+            token_counts[base_token] = count
+            token = base_token if count == 1 else f"{base_token}#{count}"
             try:
-                # CAM Operation.entityToken comes back empty, so key the override
-                # by setup+op name (unique and stable across recomputes).
-                token = s.name + "::" + op.name
                 inp, ae_est, ap_est = _inputs_for(op, mat)
                 ov = overrides.get(token)
                 if ov:
@@ -226,25 +215,27 @@ def build_full_payload(app, mat_key, overrides=None, active_only=False):
                         inp.radial_depth_mm = float(ov["ae"]); ae_est = False
                     if ov.get("ap") is not None:
                         inp.axial_depth_mm = float(ov["ap"]); ap_est = False
-                rows.append((op.name, inp, cf.estimate(inp), ae_est, ap_est, token))
-            except Exception:
-                continue
+                rows.append((op_name, inp, cf.estimate(inp), ae_est, ap_est, token))
+            except Exception as exc:
+                inp = cf.CutInputs(0, 0, 0, 0, 0, mat["kc11"], mat["mc"])
+                res = cf.CutResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                   warnings=[f"Failed to read operation: {exc}"])
+                rows.append((op_name, inp, res, False, False, token))
         if rows:
             payload["setups"].append(report.setup_payload(s.name, rows))
     return payload
 
 
-# --- Palette + bridge -------------------------------------------------------
 def _show_palette(ui):
+    global _palette_handler
     pal = ui.palettes.itemById(PALETTE_ID)
-    if pal:                       # recreate so the webview reloads fresh
+    if pal:
         pal.deleteMe()
     url = os.path.join(_ADDIN_DIR, "palette", "report.html").replace("\\", "/")
     pal = ui.palettes.add(PALETTE_ID, CMD_NAME, url, True, True, True, 1040, 580)
     pal.dockingState = adsk.core.PaletteDockingStates.PaletteDockStateRight
-    handler = HTMLHandler()
-    pal.incomingFromHTML.add(handler)
-    _handlers.append(handler)
+    _palette_handler = HTMLHandler()
+    pal.incomingFromHTML.add(_palette_handler)
     pal.isVisible = True
 
 
@@ -270,7 +261,6 @@ class HTMLHandler(adsk.core.HTMLEventHandler):
             ui.messageBox("Cutting Force error:\n" + traceback.format_exc())
 
 
-# --- Command handlers -------------------------------------------------------
 class ExecuteHandler(adsk.core.CommandEventHandler):
     def notify(self, args):
         ui = adsk.core.Application.get().userInterface
@@ -282,27 +272,24 @@ class ExecuteHandler(adsk.core.CommandEventHandler):
 
 class CreatedHandler(adsk.core.CommandCreatedEventHandler):
     def notify(self, args):
+        global _exec_handler
         args.command.helpFile = os.path.join(_ADDIN_DIR, "help.html")
-        h = ExecuteHandler()
-        args.command.execute.add(h)
-        _handlers.append(h)
+        _exec_handler = ExecuteHandler()
+        args.command.execute.add(_exec_handler)
 
 
-# --- Add-in lifecycle -------------------------------------------------------
 def _build_ui(ui):
-    # Icon verified working in isolation (the earlier "hang" was MCP flakiness, not
-    # the resourceFolder). Native path, like FusionScale -- not forward-slashed.
+    global _created_handler
     cmd_def = ui.commandDefinitions.itemById(CMD_ID) or \
         ui.commandDefinitions.addButtonDefinition(
             CMD_ID, CMD_NAME, "Estimate cutting forces of milling operations",
             os.path.join(_ADDIN_DIR, "resources"))
-    h = CreatedHandler()
-    cmd_def.commandCreated.add(h)
-    _handlers.append(h)
+    _created_handler = CreatedHandler()
+    cmd_def.commandCreated.add(_created_handler)
 
     ws = ui.workspaces.itemById(WORKSPACE_ID)
-    tab = ws.toolbarTabs.itemById(TAB_ID)              # native Milling tab
-    panel = tab.toolbarPanels.itemById(PANEL_ID)       # native Inspect panel
+    tab = ws.toolbarTabs.itemById(TAB_ID) if ws else None
+    panel = tab.toolbarPanels.itemById(PANEL_ID) if tab else None
     if panel and not panel.controls.itemById(CMD_ID):
         panel.controls.addCommand(cmd_def)
 
@@ -310,9 +297,6 @@ def _build_ui(ui):
 def run(context):
     ui = None
     try:
-        # Dev convenience: reload pure modules on Stop->Run so edits land without a
-        # full restart. OFF for release -- run() should only wire command events so
-        # startup stays well under the App Store's 0.005 s load budget.
         if _DEV_RELOAD:
             for m in ("materials", "cutting_force", "report"):
                 try:
@@ -327,6 +311,7 @@ def run(context):
 
 
 def stop(context):
+    global _created_handler, _exec_handler, _palette_handler
     ui = None
     try:
         ui = adsk.core.Application.get().userInterface
@@ -334,15 +319,15 @@ def stop(context):
         if pal:
             pal.deleteMe()
         ws = ui.workspaces.itemById(WORKSPACE_ID)
-        tab = ws.toolbarTabs.itemById(TAB_ID)
+        tab = ws.toolbarTabs.itemById(TAB_ID) if ws else None
         if tab:
-            panel = tab.toolbarPanels.itemById(PANEL_ID)   # native Inspect panel
+            panel = tab.toolbarPanels.itemById(PANEL_ID)
             if panel:
                 ctrl = panel.controls.itemById(CMD_ID)
                 if ctrl:
-                    ctrl.deleteMe()                        # our control only; panel is native
+                    ctrl.deleteMe()
             legacy = tab.toolbarPanels.itemById(LEGACY_PANEL_ID)
-            if legacy:                                     # remove our old custom panel
+            if legacy:
                 lc = legacy.controls.itemById(CMD_ID)
                 if lc:
                     lc.deleteMe()
@@ -353,7 +338,9 @@ def stop(context):
         cmd_def = ui.commandDefinitions.itemById(CMD_ID)
         if cmd_def:
             cmd_def.deleteMe()
-        del _handlers[:]
+        _created_handler = None
+        _exec_handler = None
+        _palette_handler = None
     except Exception:
         if ui:
             ui.messageBox("Cutting Force stop failed:\n" + traceback.format_exc())

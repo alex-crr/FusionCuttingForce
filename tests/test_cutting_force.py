@@ -56,26 +56,28 @@ class TestCuttingForce(unittest.TestCase):
         self.assertGreater(r.cutting_power_W, 0.0)
         self.assertGreater(r.mrr_cm3_min, 0.0)
 
+    def test_negative_rpm_ignored_with_warning(self):
+        r = estimate(CutInputs(10, 4, 0.05, 5, 2, 850, 0.23, spindle_rpm=-500))
+        self.assertEqual(r.cutting_power_W, 0.0)
+        self.assertTrue(any("spindle_rpm" in w for w in r.warnings))
+
     def test_deflection_l_cubed_scaling(self):
         r1 = estimate(CutInputs(10, 4, 0.05, 10, 2, 850, 0.23, spindle_rpm=8000, stickout_mm=40))
         r2 = estimate(CutInputs(10, 4, 0.05, 10, 2, 850, 0.23, spindle_rpm=8000, stickout_mm=80))
         self.assertGreater(r1.bending_N, r1.tangential_N)
         self.assertAlmostEqual(r2.deflection_um / r1.deflection_um, 8.0, places=2)
 
-    @unittest.expectedFailure
     def test_invalid_lead_angle_returns_zero_with_warning(self):
         for angle in (0.0, 180.0):
             r = estimate(CutInputs(10, 4, 0.05, 5, 2, 850, 0.23, lead_angle_deg=angle))
             self.assertEqual(r.tangential_N, 0.0)
             self.assertTrue(r.warnings)
 
-    @unittest.expectedFailure
     def test_non_positive_tool_modulus_returns_zero_deflection_with_warning(self):
         r = estimate(CutInputs(10, 4, 0.05, 5, 2, 850, 0.23, stickout_mm=40, tool_modulus_gpa=0.0))
         self.assertEqual(r.deflection_um, 0.0)
         self.assertTrue(r.warnings)
 
-    @unittest.expectedFailure
     def test_invalid_kienzle_params_return_zero_with_warning(self):
         r1 = estimate(CutInputs(10, 4, 0.05, 5, 2, kc11=0.0, mc=0.23))
         r2 = estimate(CutInputs(10, 4, 0.05, 5, 2, kc11=850.0, mc=-0.1))
@@ -84,7 +86,6 @@ class TestCuttingForce(unittest.TestCase):
         self.assertEqual(r2.tangential_N, 0.0)
         self.assertTrue(r2.warnings)
 
-    @unittest.expectedFailure
     def test_peak_tooth_uses_chip_width_for_lead_angle(self):
         r = estimate(CutInputs(10, 4, 0.05, 5, 2, 850, 0.23, lead_angle_deg=45.0))
         sin_kr = math.sin(math.radians(45.0))

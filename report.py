@@ -20,7 +20,9 @@ def op_payload(name: str, i: CutInputs, r: CutResult,
         "ae": i.radial_depth_mm, "ap": i.axial_depth_mm,
         "rpm": i.spindle_rpm or 0, "stickout": i.stickout_mm or 0,
         "hm": r.mean_chip_mm, "kc": r.specific_force,
-        "ft": _rng(r.tangential_N, r), "fr": r.radial_N, "fa": r.axial_N,
+        "ft": _rng(r.tangential_N, r),
+        "fr": _rng(r.radial_N, r),
+        "fa": _rng(r.axial_N, r),
         "fres": _rng(r.resultant_N, r), "peak": _rng(r.peak_tooth_N, r),
         "pc": _rng(r.cutting_power_W, r), "torque": _rng(r.torque_Nm, r),
         "defl": _rng(r.deflection_um, r), "mrr": r.mrr_cm3_min,
@@ -36,13 +38,3 @@ def setup_payload(name: str, rows: list) -> dict:
     ops = [op_payload(*r) for r in rows]
     worst = max(range(len(ops)), key=lambda k: ops[k]["fres_nom"]) if ops else -1
     return {"name": name, "worst": worst, "ops": ops}
-
-
-if __name__ == "__main__":
-    from cutting_force import estimate
-    i = CutInputs(10, 4, 0.05, 10, 2, 850, 0.23, spindle_rpm=8000,
-                  rake_min_deg=12, rake_max_deg=20, stickout_mm=40)
-    sp = setup_payload("Setup1", [("Slot", i, estimate(i), False, True)])
-    assert sp["worst"] == 0 and sp["ops"][0]["ap_est"] is True
-    assert len(sp["ops"][0]["ft"]) == 2 and sp["ops"][0]["ft"][0] < sp["ops"][0]["ft"][1]
-    print("report payload self-check OK")

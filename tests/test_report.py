@@ -1,3 +1,4 @@
+import os
 import unittest
 
 from cutting_force import CutInputs, estimate
@@ -31,7 +32,6 @@ class TestReport(unittest.TestCase):
         self.assertTrue(sp["ops"][0]["ae_est"])
         self.assertTrue(sp["ops"][0]["ap_est"])
 
-    @unittest.expectedFailure
     def test_fr_and_fa_are_rake_banded(self):
         i = CutInputs(
             10, 4, 0.05, 5, 3, 850, 0.23,
@@ -44,6 +44,17 @@ class TestReport(unittest.TestCase):
         self.assertIsInstance(op["fa"], list)
         self.assertEqual(len(op["fa"]), 2)
         self.assertLess(op["fa"][0], op["fa"][1])
+
+    def test_palette_html_escapes_user_strings_and_renders_warnings(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        html_path = os.path.join(root, "palette", "report.html")
+        with open(html_path, "r", encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("function esc(", html)
+        self.assertIn("esc(op.name)", html)
+        self.assertIn("esc(s.name)", html)
+        self.assertIn("esc(op.token)", html)
+        self.assertIn("op.warnings", html)
 
 
 if __name__ == "__main__":

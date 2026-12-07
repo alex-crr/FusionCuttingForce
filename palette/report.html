@@ -49,6 +49,7 @@
   input.edit{width:52px;font-size:12px;padding:1px 3px;text-align:right;
        background:var(--bg);color:var(--fg);border:1px solid var(--btn-border);border-radius:2px;}
   .est-mark{color:var(--est);font-weight:600;margin-right:2px;}
+  .warn-mark{color:var(--est);font-weight:700;margin-left:5px;cursor:help;}
   .hl{font-weight:600;}
   .muted{color:var(--muted);}
   .legend{margin-top:14px;color:var(--legend);max-width:880px;line-height:1.7;}
@@ -88,8 +89,17 @@
 var firstRender = true;
 var overrides = {};   // {op_token: {ae: mm, ap: mm}} -- user-edited engagement
 
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 function f(x, d){ d = d || 0; return Number(x).toFixed(d); }
 function rng(a, d){ return f(a[0], d) + '–' + f(a[1], d); }
+function rngOrVal(v, d){ return Array.isArray(v) ? rng(v, d) : f(v, d); }
 function cell(html, cls){ return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + html + '</td>'; }
 
 function editCell(op, field){
@@ -97,18 +107,21 @@ function editCell(op, field){
   var val = field === 'ae' ? op.ae : op.ap;
   return '<td class="editcell">' + (est ? '<span class="est-mark">≈</span>' : '')
     + '<input class="edit" type="number" step="0.01" min="0" value="' + f(val, 2)
-    + '" data-token="' + op.token + '" data-field="' + field + '"></td>';
+    + '" data-token="' + esc(op.token) + '" data-field="' + esc(field) + '"></td>';
 }
 
 function opRow(op, isWorst){
+  var warnBadge = (op.warnings && op.warnings.length)
+    ? '<span class="warn-mark" title="' + esc(op.warnings.join('\n')) + '">&#9888;</span>'
+    : '';
   return '<tr class="' + (isWorst ? 'worst' : '') + '">'
-    + cell(op.name, 'name') + cell(f(op.D,1) + ' / ' + op.z)
+    + cell(esc(op.name) + warnBadge, 'name') + cell(f(op.D,1) + ' / ' + esc(op.z))
     + editCell(op, 'ae') + editCell(op, 'ap')
     + cell(f(op.fz,3)) + cell(f(op.hm,3)) + cell(f(op.kc,0))
-    + cell(rng(op.ft,0), 'hl') + cell(f(op.fr,0)) + cell(f(op.fa,0))
-    + cell(rng(op.fres,0), 'hl') + cell(rng(op.peak,0))
-    + cell(op.pc[1] ? rng(op.pc,0) : '&ndash;') + cell(rng(op.torque,2))
-    + cell(op.defl[1] ? rng(op.defl,1) : '&ndash;') + cell(op.mrr ? f(op.mrr,1) : '&ndash;')
+    + cell(rngOrVal(op.ft,0), 'hl') + cell(rngOrVal(op.fr,0)) + cell(rngOrVal(op.fa,0))
+    + cell(rngOrVal(op.fres,0), 'hl') + cell(rngOrVal(op.peak,0))
+    + cell(op.pc[1] ? rngOrVal(op.pc,0) : '&ndash;') + cell(rngOrVal(op.torque,2))
+    + cell(op.defl[1] ? rngOrVal(op.defl,1) : '&ndash;') + cell(op.mrr ? f(op.mrr,1) : '&ndash;')
     + '</tr>';
 }
 
@@ -143,7 +156,7 @@ function render(p){
     nOps + ' operation(s)' + (p.active_component ? ' · component: ' + p.active_component : '');
 
   if(p.error){ document.getElementById('table').innerHTML =
-      '<div class="empty">' + p.error + '</div>'; document.getElementById('legend').innerHTML=''; return; }
+      '<div class="empty">' + esc(p.error) + '</div>'; document.getElementById('legend').innerHTML=''; return; }
   if(!p.setups.length){ document.getElementById('table').innerHTML =
       '<div class="empty">No milling operations found.</div>'; document.getElementById('legend').innerHTML=''; return; }
 
@@ -151,10 +164,10 @@ function render(p){
   p.setups.forEach(function(s){
     var meta = s.ops.length + ' op' + (s.ops.length === 1 ? '' : 's');
     if(s.worst >= 0){
-      meta += ' · ★ heaviest: ' + s.ops[s.worst].name
-            + ' (' + rng(s.ops[s.worst].fres, 0) + ' N)';
+      meta += ' · ★ heaviest: ' + esc(s.ops[s.worst].name)
+            + ' (' + rngOrVal(s.ops[s.worst].fres, 0) + ' N)';
     }
-    html += '<details class="setup" open><summary>Setup: ' + s.name
+    html += '<details class="setup" open><summary>Setup: ' + esc(s.name)
           + '<span class="sum-meta">' + meta + '</span></summary>'
           + tableFor(s) + '</details>';
   });
@@ -164,6 +177,7 @@ function render(p){
     + '<b>≈</b> value estimated, not specified in the operation — '
     + 'commonly a finish/cleanup pass where engagement comes from stock-to-leave '
     + '(<b>≈</b> on <b>ae</b> = radial estimated, on <b>ap</b> = axial estimated). '
+    + '<b>&#9888;</b> warning on operation (hover for details). '
     + '<b>ae</b> and <b>ap</b> are editable — type a value to override and recompute. '
     + 'Ranges span the material’s rake-angle band.';
 }
@@ -177,8 +191,6 @@ function recompute(){
   }));
 }
 
-// Edited ae/ap -> store the override and recompute (delegated; survives the
-// table's innerHTML rebuilds since the listener is on the container).
 document.getElementById('table').addEventListener('change', function(e){
   var el = e.target;
   if(el && el.classList && el.classList.contains('edit')){
@@ -199,9 +211,6 @@ document.getElementById('mat').addEventListener('change', recompute);
 document.getElementById('activeOnly').addEventListener('change', recompute);
 document.getElementById('refresh').addEventListener('click', recompute);
 
-// window.adsk is injected slightly AFTER load, so polling for it before firing
-// 'ready' is required -- otherwise the request is dropped and the palette stays
-// empty (no materials, no operations).
 var initTries = 0;
 var initTimer = setInterval(function(){
   initTries++;

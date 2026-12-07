@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import materials
 
@@ -18,7 +19,11 @@ class TestMaterials(unittest.TestCase):
         m = materials.get("nonexistent_key")
         self.assertEqual(m, materials.MATERIALS[materials.DEFAULT_KEY])
 
-    @unittest.expectedFailure
+    def test_get_returns_fallback_when_materials_empty(self):
+        with patch.object(materials, "MATERIALS", {}):
+            m = materials.get("al7075")
+            self.assertGreater(m["kc11"], 0)
+
     def test_load_materials_handles_corrupt_and_missing_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             bad = os.path.join(tmp, "bad.json")
